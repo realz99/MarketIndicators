@@ -1,0 +1,36 @@
+name: Try APK in WasmDroid
+on:
+  push:
+    branches: [build/pivot-daily-bias-android]
+    paths:
+      - '.github/workflows/try-wasmdroid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test-wasmdroid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the compiled v0.2.2 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api /repos/realz99/MarketIndicators/actions/artifacts/17324568966/zip > /tmp/pivot-apk.zip
+          unzip -o /tmp/pivot-apk.zip -d /tmp/pivot-artifact
+          cp /tmp/pivot-artifact/app-debug.apk /tmp/app-debug.apk
+          unzip -t /tmp/app-debug.apk >/dev/null
+      - name: Install browser test dependencies
+        run: |
+          python3 -m pip install --user playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Attempt to boot WasmDroid and install APK
+        run: python3 pivot-android/wasmdroid_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WasmDroid-Test-Evidence
+          path: wasmdroid-evidence/
+          if-no-files-found: warn
