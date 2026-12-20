@@ -1,6 +1,7 @@
 package com.pivotdailybias.android
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
@@ -13,9 +14,11 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.LocalContext
 import androidx.glance.background
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -245,7 +248,7 @@ class ManualRefresh:ActionCallback{
      Header(s);Pad(5);Factor(s);Pad(8)
      Vwaps(s);Pad(8);Plan(s);Pad(7)
      LiquidityRow(s,true);Pad(6)
-     Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity<MainActivity>()))
+     Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
     }
     Spacer(GlanceModifier.width(12.dp))
     Column{
@@ -262,7 +265,7 @@ class ManualRefresh:ActionCallback{
    val hasLiquidity=(liquidity?.length()?:0)>0
    if(hasLiquidity){LiquidityRow(s);Pad(6)}
    PivotRows(s,if(hasLiquidity)3 else 4)
-   Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity<MainActivity>()))
+   Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
   }else{
    Row{
     Column{Label(s.optString("verdict"),20,when(s.optString("verdict")){"Buys"->up;"Sells"->down;else->gold},true);Label("Day VWAP "+fmt(s.obj("vwap")?.num("day")?:Double.NaN,2),11,grey)}
