@@ -22,6 +22,8 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.layout.Alignment
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -82,7 +84,7 @@ class PivotWidgetReceiver:GlanceAppWidgetReceiver(){
  }
 }
 class PivotWidget:GlanceAppWidget(){
- override val sizeMode=SizeMode.Responsive(setOf(DpSize(150.dp,120.dp),DpSize(280.dp,190.dp),DpSize(280.dp,365.dp),DpSize(560.dp,365.dp)))
+ override val sizeMode=SizeMode.Exact
  override suspend fun provideGlance(context:Context,id:GlanceId){
   val state=State.read(context)
   provideContent { WidgetFace(state) }
@@ -120,69 +122,115 @@ class ManualRefresh:ActionCallback{
 }
 @Composable private fun Pad(h:Int=6){Spacer(GlanceModifier.height(h.dp))}
 @Composable private fun Chip(label:String,modifier:GlanceModifier=GlanceModifier){
- Label(label,12,gold,true,modifier.background(well).padding(horizontal=7.dp,vertical=5.dp))
+ Label(label,12,ink,true,modifier.background(well).cornerRadius(14.dp).padding(horizontal=10.dp,vertical=6.dp))
 }
-@Composable private fun Controls(state:JSONObject,small:Boolean=false){
+@Composable private fun Controls(state:JSONObject,small:Boolean=false,large:Boolean=false){
  val (inst,pair)=State.selection(state)
- Row {
-  Chip(inst.short,GlanceModifier.clickable(actionRunCallback<SwitchInstrument>()))
+ Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Chip(if(small)inst.name.substringBefore(" (") else inst.short,GlanceModifier.clickable(actionRunCallback<SwitchInstrument>()))
   if(!small){
-   Spacer(GlanceModifier.width(7.dp));Chip(pair.ltf+"/"+pair.htf,GlanceModifier.clickable(actionRunCallback<SwitchTimeframe>()))
-   Spacer(GlanceModifier.width(7.dp));Chip(if(state.optBoolean("ha",false))"● HA" else "○ HA",GlanceModifier.clickable(actionRunCallback<SwitchHA>()))
-   Spacer(GlanceModifier.width(7.dp));Chip("↻",GlanceModifier.clickable(actionRunCallback<ManualRefresh>()))
+   Spacer(GlanceModifier.width(7.dp))
+   Chip(pair.ltf+"/"+pair.htf,GlanceModifier.clickable(actionRunCallback<SwitchTimeframe>()))
+   Spacer(GlanceModifier.defaultWeight())
+   Label(if(state.optBoolean("ha",false))"◉ HA" else "◯ HA",12,if(state.optBoolean("ha",false))gold else grey,true,GlanceModifier.clickable(actionRunCallback<SwitchHA>()).padding(3.dp))
+   if(large){Spacer(GlanceModifier.width(8.dp));Label("✦",15,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))}
+   Spacer(GlanceModifier.width(9.dp))
+   Label("↻",19,grey,true,GlanceModifier.clickable(actionRunCallback<ManualRefresh>()))
   }
  }
 }
 @Composable private fun Header(s:JSONObject,small:Boolean=false){
  val dp=if(s.optString("symbol")=="GC=F")2 else 0
  val verdict=s.optString("verdict","No edge")
- val color=when(verdict){"Buys"->up;"Sells"->down;else->gold}
- Row {
-  if(!small){Image(provider=ImageProvider(candleGlyph(s)),contentDescription="Previous completed candle, pivot rules and live-price rail",modifier=GlanceModifier.size(width=68.dp,height=86.dp));Spacer(GlanceModifier.width(10.dp))}
-  Column {
-   Label(verdict,if(small)28 else 24,color,true)
-   Pad(2)
-   Label(fmt(s.num("price"),dp),if(small)20 else 20,ink,true)
-   Label(if(isOld(s))"${age(s)/60_000L} min ago  ●" else "Last",11,if(isOld(s))gold else grey)
+ val shade=when(verdict){"Buys"->up;"Sells"->down;else->gold}
+ val minutes=age(s)/60000
+ Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Image(provider=ImageProvider(candleGlyph(s)),contentDescription="Prior confirmed candle and pivots",modifier=GlanceModifier.size(width=if(small)38.dp else 50.dp,height=if(small)42.dp else 68.dp))
+  Spacer(GlanceModifier.width(if(small)5.dp else 8.dp))
+  Column{
+   Label(verdict,if(small)19 else 22,shade,true)
+   if(!small)Label("Trend "+arrow(s.optInt("trend")),11,grey)
+  }
+  Spacer(GlanceModifier.defaultWeight())
+  Column(horizontalAlignment=Alignment.End){
+   Label(fmt(s.num("price"),dp),if(small)17 else 19,if(small)ink else gold,true)
+   Label(if(minutes>=30)"● "+minutes+" min old" else "Last",11,if(minutes>=30)gold else grey)
+   if(!small){
+    val day=s.obj("vwap")?.num("day")?:Double.NaN
+    Label("VWAP "+signed(s.num("price")-day,if(dp==2)1 else 0),11,if(s.num("price")>=day)up else down)
+   }
   }
  }
 }
 @Composable private fun Factor(s:JSONObject){
- val trend=s.optInt("trend",0)
- val ff=s.obj("firstFvg")
- val fvg=ff?.optInt("effectiveDir",0)?:0
+ val ff=s.obj("firstFvg");val fvg=ff?.optInt("effectiveDir",0)?:0
  val ci=s.obj("cisd")?.optInt("dir",0)?:0
  val liquidity=s.optJSONArray("liquidity")
- val liquidFlag=(0 until (liquidity?.length()?:0)).mapNotNull{liquidity?.optJSONObject(it)}.firstOrNull{it.optInt("rank")>=2}
- Label("Trend ${arrow(trend)}  ·  ${if(ff?.optBoolean("inverted") == true)"1st iFVG" else "1st FVG"} ${arrow(fvg)}  ·  CISD ${arrow(ci)}${if(liquidFlag!=null)"  ·  ${liquidFlag.optString("name")} ${if(liquidFlag.optString("state")=="swept")arrow(-liquidFlag.optInt("side"))else arrow(liquidFlag.optInt("side"))}"else""}",11,grey)
+ val hit=(0 until (liquidity?.length()?:0)).mapNotNull{liquidity?.optJSONObject(it)}.firstOrNull{it.optInt("rank")>=2}
+ Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Label("Trend",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(s.optInt("trend")),11,tone(s.optInt("trend")),true)
+  Spacer(GlanceModifier.width(9.dp))
+  Label(if(ff?.optBoolean("inverted")==true)"1st iFVG"else"1st FVG",11,grey)
+  Spacer(GlanceModifier.width(3.dp));Label(arrow(fvg),11,tone(fvg),true)
+  Spacer(GlanceModifier.width(9.dp))
+  Label("CISD",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(ci),11,tone(ci),true)
+  if(hit!=null){Spacer(GlanceModifier.width(9.dp));Label(hit.optString("name"),11,grey);Spacer(GlanceModifier.width(3.dp));val d=hit.optInt("side")*(if(hit.optString("state")=="swept")-1 else 1);Label(arrow(d),11,tone(d),true)}
+ }
 }
 @Composable private fun Sessions(s:JSONObject){
- val v=s.obj("vwap")?.optJSONArray("sessions")
+ val sessions=s.obj("vwap")?.optJSONArray("sessions")
  val price=s.num("price")
  val gp=if(s.optString("symbol")=="GC=F")1 else 0
- val line=(0..2).joinToString("  ·  "){i->
-  val x=v?.optJSONObject(i)
-  val amount=x?.num("value")?:Double.NaN
-  (x?.optString("name")?:listOf("Asia","LDN","NY")[i])+" "+signed(price-amount,gp)+" "+arrow(x?.optInt("slope")?:0)
+ Row(GlanceModifier.fillMaxWidth()){
+  for(i in 0..2){
+   val v=sessions?.optJSONObject(i)
+   val n=v?.num("value")?:Double.NaN
+   Row(GlanceModifier.defaultWeight(),verticalAlignment=Alignment.CenterVertically){
+    Label(listOf("Asia","LDN","NY")[i],11,grey)
+    Spacer(GlanceModifier.width(3.dp))
+    Label(signed(price-n,gp),11,if(price>=n)up else down,true)
+    Spacer(GlanceModifier.width(3.dp))
+    Label(arrow(v?.optInt("slope")?:0),11,tone(v?.optInt("slope")?:0))
+   }
+  }
  }
- Label(line,11,grey)
 }
 @Composable private fun Vwaps(s:JSONObject){
- val v=s.obj("vwap")?:return
- val dp=if(s.optString("symbol")=="GC=F")2 else 0
- Label("VWAP day  "+fmt(v.num("day"),dp)+" "+arrow(v.optInt("daySlope")),12,gold,true)
- Sessions(s)
- val diverge=v.optInt("divergence")
- if(diverge!=0)Label("VWAP divergence "+arrow(diverge),11,tone(diverge),true)
+ val v=s.obj("vwap")?:return;val sessions=v.optJSONArray("sessions")
+ val price=s.num("price");val dp=if(s.optString("symbol")=="GC=F")1 else 0
+ Row(GlanceModifier.fillMaxWidth()){
+  for(i in 0..3){
+   val a=if(i==0)null else sessions?.optJSONObject(i-1)
+   val n=if(i==0)v.num("day") else a?.num("value")?:Double.NaN
+   val d=if(i==0)v.optInt("daySlope")else a?.optInt("slope")?:0
+   Column(GlanceModifier.defaultWeight()){
+    Label(listOf("VWAP","Asia","LDN","NY")[i],11,grey)
+    Row(verticalAlignment=Alignment.CenterVertically){
+     Label(signed(price-n,dp),12,if(price>=n)up else down,true)
+     Spacer(GlanceModifier.width(4.dp));Label(arrow(d),11,tone(d))
+    }
+   }
+  }
+ }
 }
 @Composable private fun Plan(s:JSONObject){
  val p=s.obj("plan")?:return
- val d=p.optInt("direction")
- Label("ATR plan · "+s.optString("htf")+" "+(if(d>0)"long" else if(d<0)"short" else "neutral")+" · flip "+fmt(p.num("flip"),if(s.optString("symbol")=="GC=F")2 else 0),12,gold,true)
+ val d=p.optInt("direction");val dp=if(s.optString("symbol")=="GC=F")2 else 0
+ Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Label("ATR plan",12,ink,true)
+  Spacer(GlanceModifier.width(5.dp))
+  Label("· "+s.optString("htf")+" "+(if(d>0)"long"else if(d<0)"short"else"neutral")+" · flip "+fmt(p.num("flip"),dp),11,grey)
+ }
  if(d==0)return
- val dp=if(s.optString("symbol")=="GC=F")2 else 0
- Label("SL "+fmt(p.num("sl"),dp)+"    TP1 "+fmt(p.num("tp1"),dp),12,if(d>0)down else up)
- Label("TP2 "+fmt(p.num("tp2"),dp)+"    TP3 "+fmt(p.num("tp3"),dp),12,if(d>0)up else down)
+ Pad(3)
+ Row(GlanceModifier.fillMaxWidth()){
+  for(name in listOf("SL","TP1","TP2","TP3")){
+   Column(GlanceModifier.defaultWeight()){
+    Label(name,11,grey)
+    Label(fmt(p.num(name.lowercase(Locale.US)),dp),12,if(name=="SL"){if(d>0)down else up}else{if(d>0)up else down},true)
+   }
+  }
+ }
 }
 @Composable private fun LiquidityRow(s:JSONObject,showEmpty:Boolean=false){
  val values=s.optJSONArray("liquidity")
@@ -205,82 +253,80 @@ class ManualRefresh:ActionCallback{
 }
 @Composable private fun PivotRows(s:JSONObject,maxRows:Int){
  val levels=s.optJSONArray("levels")?:return
- val dp=if(s.optString("symbol")=="GC=F")2 else 0
- val gp=if(dp==2)1 else 0
+ val dp=if(s.optString("symbol")=="GC=F")2 else 0;val gp=if(dp==2)1 else 0
  val all=(0 until levels.length()).mapNotNull{levels.optJSONObject(it)}
- val display=if(maxRows==7)all else all.sortedBy{abs(it.num("distance"))}.take(maxRows).sortedBy{listOf("R3","R2","R1","P","S1","S2","S3").indexOf(it.optString("name"))}
+ val order=listOf("R3","R2","R1","P","S1","S2","S3")
+ val display=if(maxRows==7)all else all.sortedBy{abs(it.num("distance"))}.take(maxRows).sortedBy{order.indexOf(it.optString("name"))}
  for(x in display){
-  val tags=x.optJSONArray("tags")
-  val tagWords=(0 until min(tags?.length()?:0,3)).mapNotNull{tags?.optJSONObject(it)?.optString("name")}.joinToString("·")
-  val level=x.num("value");val dist=x.num("distance")
-  Row {
-   Label(x.optString("name"),12,ink,true,GlanceModifier.width(29.dp))
-   Label(fmt(level,dp),12,grey,false,GlanceModifier.width(if(dp==2)94.dp else 76.dp))
-   Label(signed(dist,gp),11,if(dist>=0)up else down,true)
-   if(tagWords.isNotEmpty()){Spacer(GlanceModifier.width(6.dp));Label(tagWords,11,gold)}
+  Row(GlanceModifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+   Label(if(x.optString("name")=="P")"Pivot"else x.optString("name"),12,ink,true,GlanceModifier.width(39.dp))
+   Label(fmt(x.num("value"),dp),12,grey,false,GlanceModifier.width(if(dp==2)82.dp else 64.dp))
+   Row(GlanceModifier.defaultWeight(),verticalAlignment=Alignment.CenterVertically){
+    val tags=x.optJSONArray("tags")
+    for(j in 0 until min(3,tags?.length()?:0)){
+     val t=tags?.optJSONObject(j)?:continue;val name=t.optString("name")
+     Label(name,11,if(name=="VWAP")gold else if(name=="OB"&&!t.optBoolean("heavy"))grey else tone(t.optInt("dir")),name=="OB"&&t.optBoolean("heavy"))
+     Spacer(GlanceModifier.width(4.dp))
+    }
+   }
+   Label(signed(x.num("distance"),gp),11,if(x.num("distance")>=0)up else down,true)
   }
-  Pad(4)
+ }
+}
+@Composable private fun MiniLadder(s:JSONObject){
+ val levels=s.optJSONArray("levels")?:return
+ val gp=if(s.optString("symbol")=="GC=F")1 else 0
+ val nearest=(0 until levels.length()).mapNotNull{levels.optJSONObject(it)}.sortedBy{abs(it.num("distance"))}.take(3)
+ Row(GlanceModifier.fillMaxWidth()){
+  for(x in nearest){
+   Row(GlanceModifier.defaultWeight(),verticalAlignment=Alignment.CenterVertically){
+    Label(x.optString("name"),12,ink,true)
+    Spacer(GlanceModifier.width(3.dp));Label(signed(x.num("distance"),gp),11,if(x.num("distance")>=0)up else down,true)
+    if((x.optJSONArray("tags")?.length()?:0)>0){Spacer(GlanceModifier.width(3.dp));Label("●",9,gold)}
+   }
+  }
  }
 }
 @Composable private fun WidgetFace(state:JSONObject){
  val s=State.chosen(state)
  val size=LocalSize.current
- val xl=size.width>=500.dp
- val large=xl||size.height>=300.dp
- val small=!large&&size.width<260.dp
- Column(GlanceModifier.fillMaxSize().background(ground).padding(12.dp)){
-  Controls(state,small)
-  Pad(if(small)8 else 6)
+ val small=size.width<210.dp
+ val medium=!small && size.height<260.dp
+ val extra=size.width>=520.dp
+ Column(GlanceModifier.fillMaxSize().background(ground).cornerRadius(24.dp).padding(if(small)12.dp else 15.dp)){
+  Controls(state,small,!small&&!medium)
   if(s==null){
-   Label("Waiting for market data",15,gold,true)
-   Pad()
+   Pad(14);Label("Waiting for market data",15,gold,true)
+   Pad(6)
    val (i,p)=State.selection(state)
-   val issue=state.obj("errors")?.optString(MarketEngine.key(i,p),"")?:""
-   Label(if(issue.isNotBlank())"Yahoo error: ${issue.take(90)}" else "Refresh in progress. Try ↻ or open the app.",12,grey)
-   if(small)Label("Open app to fetch new bundle",11,grey)
+   val err=state.obj("errors")?.optString(MarketEngine.key(i,p),"")?:""
+   Label(if(err.isNotBlank())"Yahoo: "+err.take(55)else"Fetching this instrument and timeframe",11,grey)
   }else if(small){
-   Header(s,true)
-   Pad(8)
-   Label(lineOf(s),12,grey,true)
-   if(isOld(s))Label("● Delayed Yahoo quote",11,gold)
-  }else if(xl){
-   Row{
-    Column(GlanceModifier.width(265.dp)){
-     Header(s);Pad(5);Factor(s);Pad(8)
-     Vwaps(s);Pad(8);Plan(s);Pad(7)
-     LiquidityRow(s,true);Pad(6)
-     Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
-    }
-    Spacer(GlanceModifier.width(12.dp))
-    Column{
-     Label("Floor pivots · "+s.optString("htf"),12,gold,true)
-     Pad(8);PivotRows(s,7)
-     val ff=s.obj("firstFvg")
-     if(ff!=null){Label((if(ff.optBoolean("inverted"))"1st iFVG "else"1st FVG ")+fmt(ff.num("lo"),2)+"–"+fmt(ff.num("hi"),2),11,grey)}
-    }
-   }
-  }else if(large){
-   Header(s);Pad(5);Factor(s);Pad(6)
-   Vwaps(s);Pad(8);Plan(s);Pad(6)
-   val liquidity=s.optJSONArray("liquidity")
-   val hasLiquidity=(liquidity?.length()?:0)>0
-   if(hasLiquidity){LiquidityRow(s);Pad(6)}
-   PivotRows(s,if(hasLiquidity)3 else 4)
-   Label("✦ Trade read",12,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
+   Pad(9);Label(s.optString("verdict"),25,when(s.optString("verdict")){"Buys"->up;"Sells"->down;else->gold},true)
+   Pad(4);Header(s,true)
+   Pad(4);Label(lineOf(s),11,grey)
+  }else if(medium){
+   Pad(6);Header(s)
+   Pad(2);Factor(s)
+   Pad(7);Sessions(s)
+   Pad(7);MiniLadder(s)
   }else{
-   Row{
-    Column{Label(s.optString("verdict"),20,when(s.optString("verdict")){"Buys"->up;"Sells"->down;else->gold},true);Label("Day VWAP "+fmt(s.obj("vwap")?.num("day")?:Double.NaN,2),11,grey)}
-    Spacer(GlanceModifier.width(12.dp))
-    Column{Label(fmt(s.num("price"),if(s.optString("symbol")=="GC=F")2 else 0),20,ink,true);Label(if(isOld(s))"● ${age(s)/60_000} min old"else"Last",11,if(isOld(s))gold else grey)}
-   }
-   Pad(6);Factor(s);Pad(6);Sessions(s);Pad(7);PivotRows(s,3)
+   Pad(6);Header(s)
+   Pad(2);Factor(s)
+   Pad(8);Vwaps(s)
+   Pad(9);Plan(s)
+   Pad(7)
+   val li=(s.optJSONArray("liquidity")?.length()?:0)>0
+   if(li){LiquidityRow(s);Pad(5)}
+   PivotRows(s,if(extra)7 else if(li)3 else 4)
+   if(extra){val ff=s.obj("firstFvg");if(ff!=null)Label((if(ff.optBoolean("inverted"))"1st iFVG"else"1st FVG")+" · "+fmt(ff.num("lo"),2)+"–"+fmt(ff.num("hi"),2),11,grey)}
   }
-  if(s!=null&&state.obj("errors")?.has(MarketEngine.key(State.selection(state).first,State.selection(state).second))==true){
-   Label("⚠ Yahoo fetch failed · showing cached values",11,gold,true)
+  if(s!=null){
+   val (i,p)=State.selection(state)
+   if(state.obj("errors")?.has(MarketEngine.key(i,p))==true){Pad(3);Label("⚠ Yahoo unavailable · showing cached data",11,gold)}
   }
  }
 }
-
 /** Scaled prior HTF candle, pivot dashed rules, and last-price rail.
  * Image is derived from cached price state; no network or recomputations.
  */
