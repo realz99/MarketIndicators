@@ -1,7 +1,8 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
     namespace = "com.pivotdailybias.android"
     compileSdk = 35
+    buildFeatures { compose = true }
     defaultConfig {
         applicationId = "com.pivotdailybias.android"
         minSdk = 31
