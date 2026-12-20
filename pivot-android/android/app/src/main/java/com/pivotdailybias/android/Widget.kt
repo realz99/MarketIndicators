@@ -96,14 +96,16 @@ suspend fun PivotWidget.updateAllSafely(context:Context){runCatching{updateAll(c
 
 class SwitchInstrument:ActionCallback{
  override suspend fun onAction(context:Context,glanceId:GlanceId,parameters:androidx.glance.action.ActionParameters){
-  State.patch(context){it.put("instrument",1-it.optInt("instrument",0))}
+  val changed=State.patch(context){it.put("instrument",1-it.optInt("instrument",0))}
   PivotWidget().updateAllSafely(context)
+  if(State.chosen(changed)==null) State.refresh(context,manual=true)
  }
 }
 class SwitchTimeframe:ActionCallback{
  override suspend fun onAction(context:Context,glanceId:GlanceId,parameters:androidx.glance.action.ActionParameters){
-  State.patch(context){it.put("tf",(it.optInt("tf",0)+1)%3)}
+  val changed=State.patch(context){it.put("tf",(it.optInt("tf",0)+1)%3)}
   PivotWidget().updateAllSafely(context)
+  if(State.chosen(changed)==null) State.refresh(context,manual=true)
  }
 }
 class SwitchHA:ActionCallback{
@@ -114,7 +116,9 @@ class SwitchHA:ActionCallback{
 }
 class ManualRefresh:ActionCallback{
  override suspend fun onAction(context:Context,glanceId:GlanceId,parameters:androidx.glance.action.ActionParameters){
-  // No network on tap. Worker fetches exactly the selected bundle's two URLs.
+  // Immediate visual acknowledgement; the worker performs exactly two GETs.
+  State.patch(context){it.put("refreshRequestedAt",System.currentTimeMillis())}
+  PivotWidget().updateAllSafely(context)
   State.refresh(context,manual=true)
  }
 }
@@ -123,73 +127,72 @@ class ManualRefresh:ActionCallback{
  Text(value,modifier=modifier,style=textStyle(size,color,bold),maxLines=1)
 }
 @Composable private fun Pad(h:Int=6){Spacer(GlanceModifier.height(h.dp))}
-@Composable private fun Chip(label:String,modifier:GlanceModifier=GlanceModifier){
- Label(label,12,ink,true,modifier.background(well).cornerRadius(14.dp).padding(horizontal=10.dp,vertical=6.dp))
+@Composable private fun Chip(label:String,modifier:GlanceModifier=GlanceModifier,compact:Boolean=false){
+ Label(label,if(compact)10 else 12,ink,true,
+  modifier.background(well).cornerRadius(14.dp).padding(
+   horizontal=if(compact)5.dp else 11.dp,vertical=if(compact)5.dp else 8.dp))
 }
+/** Every control is a real clickable native text element. Do not put a clickable
+ * image or overlay underneath these: some OEM launchers route those taps to
+ * the image instead of to transparent overlay placeholders. */
 @Composable private fun Controls(state:JSONObject,small:Boolean=false,large:Boolean=false){
  val (inst,pair)=State.selection(state)
  Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-  Chip(if(small)inst.name.substringBefore(" (") else inst.short,GlanceModifier.clickable(actionRunCallback<SwitchInstrument>()))
-  if(!small){
-   Spacer(GlanceModifier.width(7.dp))
-   Chip(pair.ltf+"/"+pair.htf,GlanceModifier.clickable(actionRunCallback<SwitchTimeframe>()))
-   Spacer(GlanceModifier.defaultWeight())
-   Label(if(state.optBoolean("ha",false))"◉ HA" else "◯ HA",12,if(state.optBoolean("ha",false))gold else grey,true,GlanceModifier.clickable(actionRunCallback<SwitchHA>()).padding(3.dp))
-   if(large){Spacer(GlanceModifier.width(8.dp));Label("✦",15,gold,true,GlanceModifier.clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))}
-   Spacer(GlanceModifier.width(9.dp))
-   Label("↻",19,grey,true,GlanceModifier.clickable(actionRunCallback<ManualRefresh>()))
+  Chip(inst.short,GlanceModifier.clickable(actionRunCallback<SwitchInstrument>()),small)
+  Spacer(GlanceModifier.width(if(small)3.dp else 8.dp))
+  Chip(pair.ltf+"/"+pair.htf,GlanceModifier.clickable(actionRunCallback<SwitchTimeframe>()),small)
+  Spacer(GlanceModifier.defaultWeight())
+  Chip(if(state.optBoolean("ha",false))"● HA" else "○ HA",
+   GlanceModifier.clickable(actionRunCallback<SwitchHA>()),small)
+  if(large){
+   Spacer(GlanceModifier.width(8.dp))
+   Chip("✦",GlanceModifier.clickable(
+    actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))),small)
   }
+  Spacer(GlanceModifier.width(if(small)3.dp else 8.dp))
+  Chip("↻",GlanceModifier.clickable(actionRunCallback<ManualRefresh>()),small)
  }
 }
 @Composable private fun Header(s:JSONObject,small:Boolean=false){
  val dp=if(s.optString("symbol")=="GC=F")2 else 0
  val verdict=s.optString("verdict","No edge")
  val shade=when(verdict){"Buys"->up;"Sells"->down;else->gold}
- val minutes=age(s)/60000
+ val minutes=age(s)/60000L
  Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-  Image(provider=ImageProvider(candleGlyph(s)),contentDescription="Prior confirmed candle and pivots",modifier=GlanceModifier.size(width=if(small)38.dp else 50.dp,height=if(small)42.dp else 68.dp))
-  Spacer(GlanceModifier.width(if(small)5.dp else 8.dp))
-  Column{
-   Label(verdict,if(small)19 else 22,shade,true)
-   if(!small)Label("Trend "+arrow(s.optInt("trend")),11,grey)
+  Image(provider=ImageProvider(candleGlyph(s)),
+   contentDescription="Previous confirmed higher-timeframe candle with pivot rails",
+   modifier=GlanceModifier.size(width=if(small)32.dp else 51.dp,height=if(small)43.dp else 67.dp))
+  Spacer(GlanceModifier.width(if(small)6.dp else 11.dp))
+  Column {
+   Label(verdict,if(small)19 else 25,shade,true)
+   if(!small)Label("Floor bias",10,grey)
   }
   Spacer(GlanceModifier.defaultWeight())
-  Column(horizontalAlignment=Alignment.End){
-   Label(fmt(s.num("price"),dp),if(small)17 else 19,if(small)ink else gold,true)
-   Label(if(minutes>=30)"● "+minutes+" min old" else "Last",11,if(minutes>=30)gold else grey)
-   if(!small){
-    val day=s.obj("vwap")?.num("day")?:Double.NaN
-    Label("VWAP "+signed(s.num("price")-day,if(dp==2)1 else 0),11,if(s.num("price")>=day)up else down)
-   }
+  Column(horizontalAlignment=androidx.glance.layout.Alignment.End) {
+   if(!small)Label("Entry",11,grey)
+   Label(fmt(s.num("price"),dp),if(small)16 else 20,gold,true)
+   if(minutes>=30)Label("● "+minutes+" min old",10,gold)
+   else if(!small)Label("Last",10,grey)
   }
  }
 }
 @Composable private fun Factor(s:JSONObject){
- val ff=s.obj("firstFvg");val fvg=ff?.optInt("effectiveDir",0)?:0
- val ci=s.obj("cisd")?.optInt("dir",0)?:0
- val liquidity=s.optJSONArray("liquidity")
- val hit=(0 until (liquidity?.length()?:0)).mapNotNull{liquidity?.optJSONObject(it)}.firstOrNull{it.optInt("rank")>=2}
+ val trend=s.optInt("trend")
+ val ff=s.obj("firstFvg")
+ val fvg=ff?.optInt("effectiveDir")?:0
+ val cisd=s.obj("cisd")?.optInt("dir")?:0
  Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Label("Trend",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(s.optInt("trend")),11,tone(s.optInt("trend")),true)
-  }
-  Spacer(GlanceModifier.width(9.dp))
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Label(if(ff?.optBoolean("inverted")==true)"1st iFVG"else"1st FVG",11,grey)
-   Spacer(GlanceModifier.width(3.dp));Label(arrow(fvg),11,tone(fvg),true)
-  }
-  Spacer(GlanceModifier.width(9.dp))
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Label("CISD",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(ci),11,tone(ci),true)
-  }
-  if(hit!=null){
-   Spacer(GlanceModifier.width(9.dp))
-   Row(verticalAlignment=Alignment.CenterVertically){
-    Label(hit.optString("name"),11,grey);Spacer(GlanceModifier.width(3.dp))
-    val d=hit.optInt("side")*(if(hit.optString("state")=="swept")-1 else 1)
-    Label(arrow(d),11,tone(d),true)
-   }
-  }
+  Label("Trend",11,grey)
+  Spacer(GlanceModifier.width(4.dp))
+  Label(arrow(trend),11,tone(trend),true)
+  Spacer(GlanceModifier.width(12.dp))
+  Label(if(ff?.optBoolean("inverted")==true)"1st iFVG"else"1st FVG",11,grey)
+  Spacer(GlanceModifier.width(4.dp))
+  Label(arrow(fvg),11,tone(fvg),true)
+  Spacer(GlanceModifier.width(12.dp))
+  Label("CISD",11,grey)
+  Spacer(GlanceModifier.width(4.dp))
+  Label(arrow(cisd),11,tone(cisd),true)
  }
 }
 @Composable private fun Sessions(s:JSONObject){
@@ -306,43 +309,80 @@ class ManualRefresh:ActionCallback{
  * 1:1 Claude layout is rendered as one coherent high-quality Canvas graphic.
  * An invisible row of real Android Glance tap targets retains every control.
  */
-@Composable private fun WidgetFace(state:JSONObject) {
- val size=LocalSize.current
- val mode=ReferenceArt.mode(size)
- val rendered=ReferenceArt.render(state,State.chosen(state),size)
- val designW=if(mode==ReferenceArt.Mode.SMALL)286f else 610f
- val designH=when(mode){ReferenceArt.Mode.SMALL->286f;ReferenceArt.Mode.MEDIUM->288f;ReferenceArt.Mode.LARGE->640f}
- val w=size.width.value
- val h=size.height.value
- fun width(v:Float)=((v/designW)*w).dp
- fun height(v:Float)=((v/designH)*h).dp
- Box(GlanceModifier.fillMaxSize()) {
-  Image(
-   provider=ImageProvider(rendered),
-   contentDescription="Pivot Daily Bias with Claude-reference style and real market values",
-   contentScale=ContentScale.FillBounds,
-   modifier=GlanceModifier.fillMaxSize().clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java)))
-  )
-  Column(GlanceModifier.fillMaxSize()) {
-   Spacer(GlanceModifier.height(height(if(mode==ReferenceArt.Mode.SMALL)34f else 31f)))
-   Row(GlanceModifier.fillMaxWidth()) {
-    Spacer(GlanceModifier.width(width(if(mode==ReferenceArt.Mode.SMALL)35f else 34f)))
-    Spacer(GlanceModifier.size(width=width(if(mode==ReferenceArt.Mode.SMALL)191f else 101f),height=height(59f)).clickable(actionRunCallback<SwitchInstrument>()))
-    if(mode!=ReferenceArt.Mode.SMALL) {
-     Spacer(GlanceModifier.width(width(12f)))
-     Spacer(GlanceModifier.size(width=width(141f),height=height(59f)).clickable(actionRunCallback<SwitchTimeframe>()))
-     Spacer(GlanceModifier.width(width(59f)))
-     Spacer(GlanceModifier.size(width=width(92f),height=height(59f)).clickable(actionRunCallback<SwitchHA>()))
-     Spacer(GlanceModifier.width(width(18f)))
-     if(mode==ReferenceArt.Mode.LARGE){
-      Spacer(GlanceModifier.size(width=width(51f),height=height(59f)).clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
-     }else{
-      Spacer(GlanceModifier.width(width(51f)))
-     }
-     Spacer(GlanceModifier.width(width(15f)))
-     Spacer(GlanceModifier.size(width=width(63f),height=height(59f)).clickable(actionRunCallback<ManualRefresh>()))
-    }
+/** Glance native widget. The only bitmap is the candle icon; text is rendered by
+ * Android at density-independent sizes so the launcher cannot stretch letters.
+ * All four visible controls own separate ActionCallback click handlers.
+ */
+@Composable private fun WidgetFace(state:JSONObject){
+ val dimensions=LocalSize.current
+ val small=dimensions.width<215.dp
+ val medium=!small && dimensions.height<285.dp
+ val extra=dimensions.height>=440.dp
+ val s=State.chosen(state)
+ val (inst,pair)=State.selection(state)
+ val key=MarketEngine.key(inst,pair)
+ val error=state.obj("errors")?.optString(key,"")?:""
+ Column(
+  GlanceModifier.fillMaxSize().background(ground).cornerRadius(23.dp)
+   .padding(if(small)8.dp else 14.dp)
+ ){
+  Controls(state,small,!small&&!medium)
+  Pad(if(small)6 else 12)
+  if(s==null){
+   Label("Waiting for market data",if(small)15 else 18,gold,true)
+   Pad(5)
+   Label(if(error.isNotBlank())"Yahoo unavailable" else "Loading "+inst.short+" "+pair.ltf+"/"+pair.htf,
+     11,grey)
+   if(error.isNotBlank()) {Pad(3);Label(error.take(52),10,gold)}
+  }else if(small){
+   Header(s,true)
+   Pad(6)
+   Label("Trend "+arrow(s.optInt("trend")),11,tone(s.optInt("trend")),true)
+   Pad(3)
+   Label(lineOf(s),11,grey)
+  }else if(medium){
+   Header(s)
+   Pad(4)
+   Factor(s)
+   if(dimensions.height>=180.dp){
+    Pad(8)
+    Sessions(s)
    }
+   if(dimensions.height>=225.dp){
+    Pad(7)
+    PivotRows(s,2)
+   }else{
+    Pad(5)
+    Label(lineOf(s),11,grey)
+   }
+  }else{
+   Header(s)
+   Pad(7)
+   Factor(s)
+   Pad(12)
+   Vwaps(s)
+   Pad(12)
+   Plan(s)
+   Pad(12)
+   LiquidityRow(s)
+   Pad(8)
+   PivotRows(s,if(extra)7 else if(dimensions.height>=360.dp)4 else 3)
+   if(extra){
+    Pad(8)
+    Label("✦ Trade read in app",12,gold,true,
+      GlanceModifier.clickable(
+       actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
+   }
+  }
+  if(error.isNotBlank()){
+   Pad(4)
+   Label("⚠ Yahoo unavailable · cached values",10,gold)
+  }
+  val requested=state.optLong("refreshRequestedAt",0L)
+  val attempted=state.optLong("lastRefreshAttempt",0L)
+  if(requested>attempted && System.currentTimeMillis()-requested<120_000L){
+   Pad(3)
+   Label("↻ Refresh requested",10,gold)
   }
  }
 }
