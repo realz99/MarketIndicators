@@ -84,7 +84,7 @@ internal object ReferenceArt {
         d.background(designW, designH, mode)
         when (mode) {
             Mode.SMALL -> drawSmall(d, root, s)
-            Mode.MEDIUM -> drawMedium(d, root, s)
+            Mode.MEDIUM -> medium(d, root, s)
             Mode.LARGE -> drawLarge(d, root, s)
         }
         return bitmap
@@ -131,7 +131,7 @@ internal object ReferenceArt {
             p.textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
             val measured = p.measureText(value)
             if (measured > maxWidth && maxWidth > 0f) {
-                p.textSize = (size * maxWidth / measured).coerceAtLeast(size * .68f)
+                p.textSize = (size * maxWidth / measured).coerceAtLeast(size * 0.68f)
             }
             c.drawText(value, x, baseline, p)
         }
@@ -164,24 +164,24 @@ internal object ReferenceArt {
         val price = num(s, "price")
         val isUp = !o.isFinite() || !cl.isFinite() || cl >= o
         val bodyColour = if (isUp) GREEN else RED
-        val midX = x + w * .5f
+        val midX = x + w * 0.5f
         val top = y + 6f
         val bottom = y + h - 7f
         d.line(x, y + 8f, x + w, y + 8f, Color.rgb(73, 76, 83), 1.5f, true)
         d.line(x, y + h - 8f, x + w, y + h - 8f, Color.rgb(73, 76, 83), 1.5f, true)
         d.line(midX, top + 8f, midX, bottom - 6f, SOFT, 3f)
         val a = if (hi.isFinite() && lo.isFinite() && hi > lo) {
-            (1.0 - (max(o, cl) - lo) / (hi - lo)).toFloat().coerceIn(.12f, .70f)
-        } else .30f
+            (1.0 - (max(o, cl) - lo) / (hi - lo)).toFloat().coerceIn(0.12f, 0.70f)
+        } else 0.30f
         val b = if (hi.isFinite() && lo.isFinite() && hi > lo) {
-            (1.0 - (min(o, cl) - lo) / (hi - lo)).toFloat().coerceIn(.28f, .90f)
-        } else .79f
+            (1.0 - (min(o, cl) - lo) / (hi - lo)).toFloat().coerceIn(0.28f, 0.90f)
+        } else 0.79f
         val y1 = y + h * min(a, b)
         val y2 = y + h * max(a, b)
         d.rect(midX - 12f, y1, 24f, max(13f, y2-y1), 3f, bodyColour)
         val level = if (price.isFinite() && hi.isFinite() && lo.isFinite() && hi > lo) {
-            (1f - ((price - lo)/(hi-lo)).toFloat()).coerceIn(.18f,.81f)
-        } else .49f
+            (1f - ((price - lo)/(hi-lo)).toFloat()).coerceIn(0.18f,0.81f)
+        } else 0.49f
         val railY = y + level * h
         d.line(x + 1f, railY, x + w - 6f, railY, GOLD, 6f)
         d.dot(x + w - 7f, railY, 5f, GOLD)
