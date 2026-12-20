@@ -168,13 +168,26 @@ class ManualRefresh:ActionCallback{
  val liquidity=s.optJSONArray("liquidity")
  val hit=(0 until (liquidity?.length()?:0)).mapNotNull{liquidity?.optJSONObject(it)}.firstOrNull{it.optInt("rank")>=2}
  Row(GlanceModifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-  Label("Trend",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(s.optInt("trend")),11,tone(s.optInt("trend")),true)
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Label("Trend",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(s.optInt("trend")),11,tone(s.optInt("trend")),true)
+  }
   Spacer(GlanceModifier.width(9.dp))
-  Label(if(ff?.optBoolean("inverted")==true)"1st iFVG"else"1st FVG",11,grey)
-  Spacer(GlanceModifier.width(3.dp));Label(arrow(fvg),11,tone(fvg),true)
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Label(if(ff?.optBoolean("inverted")==true)"1st iFVG"else"1st FVG",11,grey)
+   Spacer(GlanceModifier.width(3.dp));Label(arrow(fvg),11,tone(fvg),true)
+  }
   Spacer(GlanceModifier.width(9.dp))
-  Label("CISD",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(ci),11,tone(ci),true)
-  if(hit!=null){Spacer(GlanceModifier.width(9.dp));Label(hit.optString("name"),11,grey);Spacer(GlanceModifier.width(3.dp));val d=hit.optInt("side")*(if(hit.optString("state")=="swept")-1 else 1);Label(arrow(d),11,tone(d),true)}
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Label("CISD",11,grey);Spacer(GlanceModifier.width(3.dp));Label(arrow(ci),11,tone(ci),true)
+  }
+  if(hit!=null){
+   Spacer(GlanceModifier.width(9.dp))
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Label(hit.optString("name"),11,grey);Spacer(GlanceModifier.width(3.dp))
+    val d=hit.optInt("side")*(if(hit.optString("state")=="swept")-1 else 1)
+    Label(arrow(d),11,tone(d),true)
+   }
+  }
  }
 }
 @Composable private fun Sessions(s:JSONObject){
