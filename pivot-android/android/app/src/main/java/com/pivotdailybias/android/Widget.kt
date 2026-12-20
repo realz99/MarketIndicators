@@ -27,6 +27,8 @@ import androidx.glance.layout.Alignment
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.layout.Box
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -300,43 +302,47 @@ class ManualRefresh:ActionCallback{
   }
  }
 }
-@Composable private fun WidgetFace(state:JSONObject){
- val s=State.chosen(state)
+/**
+ * 1:1 Claude layout is rendered as one coherent high-quality Canvas graphic.
+ * An invisible row of real Android Glance tap targets retains every control.
+ */
+@Composable private fun WidgetFace(state:JSONObject) {
  val size=LocalSize.current
- val small=size.width<210.dp
- val medium=!small && size.height<260.dp
- val extra=size.width>=520.dp
- Column(GlanceModifier.fillMaxSize().background(ground).cornerRadius(24.dp).padding(if(small)12.dp else 15.dp)){
-  Controls(state,small,!small&&!medium)
-  if(s==null){
-   Pad(14);Label("Waiting for market data",15,gold,true)
-   Pad(6)
-   val (i,p)=State.selection(state)
-   val err=state.obj("errors")?.optString(MarketEngine.key(i,p),"")?:""
-   Label(if(err.isNotBlank())"Yahoo: "+err.take(55)else"Fetching this instrument and timeframe",11,grey)
-  }else if(small){
-   Pad(9);Label(s.optString("verdict"),25,when(s.optString("verdict")){"Buys"->up;"Sells"->down;else->gold},true)
-   Pad(4);Header(s,true)
-   Pad(4);Label(lineOf(s),11,grey)
-  }else if(medium){
-   Pad(6);Header(s)
-   Pad(2);Factor(s)
-   Pad(7);Sessions(s)
-   Pad(7);MiniLadder(s)
-  }else{
-   Pad(6);Header(s)
-   Pad(2);Factor(s)
-   Pad(8);Vwaps(s)
-   Pad(9);Plan(s)
-   Pad(7)
-   val li=(s.optJSONArray("liquidity")?.length()?:0)>0
-   if(li){LiquidityRow(s);Pad(5)}
-   PivotRows(s,if(extra)7 else if(li)3 else 4)
-   if(extra){val ff=s.obj("firstFvg");if(ff!=null)Label((if(ff.optBoolean("inverted"))"1st iFVG"else"1st FVG")+" · "+fmt(ff.num("lo"),2)+"–"+fmt(ff.num("hi"),2),11,grey)}
-  }
-  if(s!=null){
-   val (i,p)=State.selection(state)
-   if(state.obj("errors")?.has(MarketEngine.key(i,p))==true){Pad(3);Label("⚠ Yahoo unavailable · showing cached data",11,gold)}
+ val mode=ReferenceArt.mode(size)
+ val rendered=ReferenceArt.render(state,State.chosen(state),size)
+ val designW=if(mode==ReferenceArt.Mode.SMALL)286f else 610f
+ val designH=when(mode){ReferenceArt.Mode.SMALL->286f;ReferenceArt.Mode.MEDIUM->288f;ReferenceArt.Mode.LARGE->640f}
+ val w=size.width.value
+ val h=size.height.value
+ fun width(v:Float)=((v/designW)*w).dp
+ fun height(v:Float)=((v/designH)*h).dp
+ Box(GlanceModifier.fillMaxSize()) {
+  Image(
+   provider=ImageProvider(rendered),
+   contentDescription="Pivot Daily Bias with Claude-reference style and real market values",
+   contentScale=ContentScale.FillBounds,
+   modifier=GlanceModifier.fillMaxSize().clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java)))
+  )
+  Column(GlanceModifier.fillMaxSize()) {
+   Spacer(GlanceModifier.height(height(if(mode==ReferenceArt.Mode.SMALL)34f else 31f)))
+   Row(GlanceModifier.fillMaxWidth()) {
+    Spacer(GlanceModifier.width(width(if(mode==ReferenceArt.Mode.SMALL)35f else 34f)))
+    Spacer(GlanceModifier.size(width=width(if(mode==ReferenceArt.Mode.SMALL)191f else 101f),height=height(59f)).clickable(actionRunCallback<SwitchInstrument>()))
+    if(mode!=ReferenceArt.Mode.SMALL) {
+     Spacer(GlanceModifier.width(width(12f)))
+     Spacer(GlanceModifier.size(width=width(141f),height=height(59f)).clickable(actionRunCallback<SwitchTimeframe>()))
+     Spacer(GlanceModifier.width(width(59f)))
+     Spacer(GlanceModifier.size(width=width(92f),height=height(59f)).clickable(actionRunCallback<SwitchHA>()))
+     Spacer(GlanceModifier.width(width(18f)))
+     if(mode==ReferenceArt.Mode.LARGE){
+      Spacer(GlanceModifier.size(width=width(51f),height=height(59f)).clickable(actionStartActivity(Intent(LocalContext.current,MainActivity::class.java))))
+     }else{
+      Spacer(GlanceModifier.width(width(51f)))
+     }
+     Spacer(GlanceModifier.width(width(15f)))
+     Spacer(GlanceModifier.size(width=width(63f),height=height(59f)).clickable(actionRunCallback<ManualRefresh>()))
+    }
+   }
   }
  }
 }
